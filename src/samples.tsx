@@ -1,7 +1,7 @@
 import type { ReactNode } from "react";
 
 // House-made example pieces, so a new wall does not open bare. They always lie
-// underneath, and leave once the wall has enough real work (see SAMPLES_UNTIL).
+// underneath, and leave once the visitor has stuck enough of their own (see SAMPLES_UNTIL).
 export const SAMPLES_UNTIL = 20;
 
 export type Sample = {

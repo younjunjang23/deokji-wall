@@ -1,7 +1,7 @@
 import { useCallback, useEffect, useLayoutEffect, useMemo, useRef, useState, type CSSProperties, type FormEvent, type PointerEvent as PE, type ReactNode } from "react";
 import { SAMPLES, SAMPLES_UNTIL, type Sample } from "./samples";
 import { open, posterPrint, stickerPrint, type Cut, type Print, type Source } from "./image";
-import { amend, claim, keep, kept, list, peel, stick, type Credit, type Item } from "./net";
+import { amend, keep, kept, list, peel, stick, urlOf, type Credit, type Item } from "./store";
 
 const H = 1400;
 const NOBODY: Credit = { name: "", insta: "", line: "" };
@@ -76,8 +76,6 @@ export function Wall() {
   const [sure, setSure] = useState(false);
   const [note, setNote] = useState<Note | null>(null);
   const [fresh, setFresh] = useState("");
-  const [mine, setMine] = useState<Record<string, string>>({});
-  const [owner, setOwner] = useState(false);
   const [me, setMe] = useState<Credit>(NOBODY);
   const [up, setUp] = useState(false);
 
@@ -217,30 +215,15 @@ export function Wall() {
   // ---------- what is on the wall
   const pull = useCallback(async () => {
     try {
-      const next = await list();
-      setItems((old) => (JSON.stringify(old) === JSON.stringify(next) ? old : next));
+      setItems(await list());
       setState("ready");
-      return next;
     } catch {
-      setState((s) => (s === "ready" ? s : "down"));
-      return null;
+      setState("down");
     }
   }, []);
   useEffect(() => {
-    setMine(kept("wall.mine", {}));
     setMe(kept("wall.me", NOBODY));
-    setOwner(!!kept("wall.owner", ""));
     void pull();
-    const t = setInterval(() => { if (!document.hidden) void pull(); }, 12000);
-    const key = location.hash.match(/^#owner=(.+)$/)?.[1];
-    if (key) {
-      history.replaceState(null, "", location.pathname);
-      claim(key).then(
-        () => { keep("wall.owner", key); setOwner(true); setNote({ text: "벽 관리자로 들어왔어요. 어떤 작업물이든 눌러서 뗄 수 있어요." }); },
-        (e: Error) => setNote({ text: e.message, bad: true }),
-      );
-    }
-    return () => clearInterval(t);
   }, [pull]);
   useEffect(() => {
     if (!note) return;
@@ -330,24 +313,21 @@ export function Wall() {
     if (!d || busy) return;
     setBusy(true);
     setFormError("");
-    const f = new FormData();
-    f.set("image", d.print.blob, "piece");
-    for (const [k, v] of Object.entries({ kind: d.kind, finish: d.finish, x: d.x, y: d.y, w: d.w, rot: d.rot, ratio: d.print.ratio, ...c })) f.set(k, String(v));
     try {
-      const { item, token } = await stick(f);
-      const tokens = { ...kept<Record<string, string>>("wall.mine", {}), [item.id]: token };
-      keep("wall.mine", tokens);
-      setMine(tokens);
+      const item = await stick(
+        { kind: d.kind, finish: d.kind === "sticker" ? "cut" : d.finish, x: d.x, y: d.y, w: d.w, rot: d.rot, ratio: d.print.ratio },
+        c, d.print.blob,
+      );
       const saved = { name: item.name, insta: item.insta, line: item.line };
       keep("wall.me", saved);
       setMe(saved);
-      setItems((o) => (o.some((i) => i.id === item.id) ? o : [...o, item]));
+      setItems((o) => [...o, item]);
       setState("ready");
       setFresh(item.id);
       setDraft(null);
       setSigning(false);
       setNote({
-        text: "붙였어요.",
+        text: "붙였어요. 이 브라우저에만 남아요.",
         action: d.kind === "sticker" ? {
           label: "한 장 더 붙이기",
           run: () => { setNote(null); setDraft({ ...d, again: true, x: clamp(d.x + d.w * 0.45, 0, wide.current), y: clamp(d.y + d.w * 0.25, 0, H), rot: Math.round((Math.random() * 2 - 1) * 24) }); },
@@ -368,7 +348,7 @@ export function Wall() {
     const c = credit(e);
     setBusy(true); setFormError("");
     try {
-      const { item } = await amend(seen.id, c);
+      const item = await amend(seen.id, c);
       setItems((o) => o.map((i) => (i.id === item.id ? item : i)));
       setSeen(item);
       setEditing(false);
@@ -403,7 +383,6 @@ export function Wall() {
   const focusIn = (p: { x: number; y: number }, el: HTMLElement) => { if (el.matches(":focus-visible")) lookAt(p.x, p.y); };
   const newest = items[items.length - 1];
   const real = seen && "seq" in seen ? seen : null;
-  const canChange = !!real && (!!mine[real.id] || owner);
 
   return (
     <main>
@@ -415,7 +394,7 @@ export function Wall() {
           <h1><span>덕지</span><span>덕지</span></h1>
           <div className="plate">
             <b>벽보 부착 환영</b>
-            <p>디자이너라면 누구나 작업물을 붙일 수 있는 벽입니다. 남의 것 위에 겹쳐 붙여도 됩니다. 붙은 작업물을 누르면 만든 사람을 볼 수 있습니다.</p>
+            <p>내 작업물을 골라 마음껏 겹쳐 붙여보세요. 붙인 것은 이 브라우저에만 남고, 다른 사람에게는 보이지 않습니다.</p>
           </div>
           <span className="scrap s1" /><span className="scrap s2" /><span className="scrap s3" /><span className="scrap s4" />
           {samples.map((p, i) => (
@@ -428,7 +407,7 @@ export function Wall() {
             <button key={p.id} type="button" className={`spot${p.id === fresh ? " fresh" : ""}`} style={place(p)}
               aria-label={`${p.name}의 ${p.kind === "poster" ? "포스터" : "스티커"}`} tabIndex={draft ? -1 : 0}
               onClick={() => tap(p)} onFocus={(e) => focusIn(p, e.currentTarget)}>
-              <Piece kind={p.kind} finish={p.finish} seed={p.seq}><img src={`/api/image/${p.id}`} alt="" loading="lazy" decoding="async" draggable={false} /></Piece>
+              <Piece kind={p.kind} finish={p.finish} seed={p.seq}><img src={urlOf(p.id)} alt="" loading="lazy" decoding="async" draggable={false} /></Piece>
             </button>
           ))}
           {draft && (
@@ -487,6 +466,7 @@ export function Wall() {
           <form onSubmit={(e) => { e.preventDefault(); void send(credit(e)); }}>
             <h2>누구의 작업물인가요?</h2>
             <CreditFields start={me} />
+            <p className="only">이 브라우저에만 남고, 다른 사람에게는 보이지 않아요.</p>
             {formError && <p role="alert" className="bad">{formError}</p>}
             <div className="go">
               <button type="button" className="plain" disabled={busy} onClick={() => setSigning(false)}>자리 다시 잡기</button>
@@ -499,7 +479,7 @@ export function Wall() {
       {seen && (
         <Dialog label={real ? `${real.name}의 작업물` : "예시 작업물"} className="look" onClose={shut}>
           <div className="work" style={{ "--r": 1 / seen.ratio } as CSSProperties}>
-            {"art" in seen ? seen.art : <img src={`/api/image/${seen.id}`} alt={`${seen.name}의 작업물`} />}
+            {"art" in seen ? seen.art : <img src={urlOf(seen.id)} alt={`${seen.name}의 작업물`} />}
           </div>
           <div className="card">
             {editing && real ? (
@@ -517,9 +497,9 @@ export function Wall() {
                 {real?.insta && <a href={`https://www.instagram.com/${encodeURIComponent(real.insta)}/`} target="_blank" rel="noopener noreferrer nofollow">@{real.insta}</a>}
                 {real?.line && <p className="line">{real.line}</p>}
                 {real ? <time dateTime={new Date(real.at).toISOString()}>{new Intl.DateTimeFormat("ko-KR", { dateStyle: "long" }).format(real.at)}에 붙임</time>
-                  : <p>벽이 비어 보이지 않게 붙여둔 예시입니다. 진짜 작업물이 {SAMPLES_UNTIL}개 모이면 사라집니다.</p>}
+                  : <p>벽이 비어 보이지 않게 붙여둔 예시입니다. 내 작업물을 {SAMPLES_UNTIL}개 붙이면 사라집니다.</p>}
                 {formError && <p role="alert" className="bad">{formError}</p>}
-                {canChange && (sure ? (
+                {real && (sure ? (
                   <div className="go">
                     <button type="button" className="plain" onClick={() => setSure(false)}>그대로 두기</button>
                     <button type="button" className="main red" disabled={busy} onClick={() => void remove()}>완전히 떼기</button>
@@ -541,7 +521,7 @@ export function Wall() {
         {note ? (
           <p className={note.bad ? "bad" : ""}>{note.text}{note.action && <button type="button" onClick={note.action.run}>{note.action.label}</button>}</p>
         ) : state === "down" ? (
-          <p className="bad">붙어 있는 작업물을 불러오지 못했어요.<button type="button" onClick={() => void pull()}>다시 불러오기</button></p>
+          <p className="bad">이 브라우저에 저장된 작업물을 불러오지 못했어요.<button type="button" onClick={() => void pull()}>다시 불러오기</button></p>
         ) : busy && !draft && !seen ? <p>이미지를 준비하고 있어요.</p> : null}
       </div>
     </main>

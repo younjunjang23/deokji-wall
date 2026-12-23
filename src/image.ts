@@ -1,5 +1,5 @@
 // Everything here runs in the browser: the chosen picture is shrunk and, for
-// stickers, cut out before it is uploaded.
+// stickers, cut out before it is stored.
 export type Cut = "die" | "raw" | "round";
 export type Source = { canvas: HTMLCanvasElement; clear: boolean };
 export type Print = { blob: Blob; url: string; ratio: number };
@@ -87,7 +87,7 @@ function trim(src: HTMLCanvasElement) {
 const toBlob = (c: HTMLCanvasElement, type: string, q: number) =>
   new Promise<Blob | null>((done) => c.toBlob(done, type, q));
 
-// The wall stores at most 950 KB per picture (MAX_BYTES in worker/rules.ts).
+// Keeps each picture small, so a crowded wall still fits in the browser.
 const ROOM = 900_000;
 
 async function finish(c: HTMLCanvasElement, clear: boolean): Promise<Print> {
