@@ -1,0 +1,13 @@
+{
+  "$schema": "node_modules/wrangler/config-schema.json",
+  "name": "deokji-wall",
+  "main": "worker/index.ts",
+  "compatibility_date": "2026-12-01",
+  "assets": { "directory": "./dist", "binding": "ASSETS", "run_worker_first": ["/api/*"] },
+  // No id on purpose: `wrangler deploy` creates the database on the first deploy.
+  "d1_databases": [{ "binding": "DB", "database_name": "deokji-wall" }],
+  "vars": {
+    // SHA-256 of the owner's key. See "벽 관리자" in README.md to change it.
+    "OWNER_KEY_SHA256": "8979c3c9e60028c19088e71c8918f761f8c37d28502efb713b546fe6e8b104bc"
+  }
+}
